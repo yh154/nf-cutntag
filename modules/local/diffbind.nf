@@ -4,8 +4,9 @@
 process DIFFBIND {
     tag "${name}"
     label 'process_medium'
+    // published layout: de/<name>/{dba_object.rds,normalized_counts.csv,<contrast>/{up,down}.bed}
     publishDir path: { "${params.outdir}/de/${name}" }, mode: params.publish_dir_mode,
-        saveAs: { f -> (f.startsWith('overall/') || f == 'contrasts' || f.startsWith('contrasts/')) ? f : null }   // 'contrasts' = the per-contrast up/down BED directory
+        saveAs: { f -> f.startsWith('overall/') ? f.substring(8) : f.startsWith('contrasts/') ? f.substring(10) : null }
 
     input:
     tuple val(name), val(sheet_txt), val(contrasts_txt), path(files, stageAs: 'data/*'), val(summits)   // summits: 'FALSE' or an integer, as text
@@ -44,8 +45,9 @@ ${contrasts_txt}EOF_CONTRASTS
 process ANNOTATE_DE {
     tag "${name}"
     label 'process_low'
+    // only the per-contrast tables are published (de/<name>/<contrast>/all_tested_sites_annotated.csv)
     publishDir path: { "${params.outdir}/de/${name}" }, mode: params.publish_dir_mode,
-        saveAs: { f -> (f.startsWith('overall/') || f.startsWith('contrasts/')) ? f : null }
+        saveAs: { f -> f.startsWith('contrasts/') ? f.substring(10) : null }
 
     input:
     tuple val(name), path(consensus), path(results, stageAs: 'results/*'), path(sample_files)   // site_sample_info.csv, contrast_samples.csv
@@ -73,7 +75,7 @@ process ANNOTATE_DE {
 process HOMER_DE {
     tag "${name}:${contrast}:${direction}"
     label 'process_medium'
-    publishDir path: { "${params.outdir}/de/${name}/contrasts/${contrast}" }, mode: params.publish_dir_mode
+    publishDir path: { "${params.outdir}/de/${name}/${contrast}" }, mode: params.publish_dir_mode
 
     input:
     tuple val(name), val(contrast), val(direction), path(sites_of_interest), path(background)

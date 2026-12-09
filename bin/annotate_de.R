@@ -35,8 +35,8 @@ for (f in list.files(res_dir, pattern = "\\.csv$", full.names = TRUE)) {
     write.csv(out, file.path("contrasts", cname, "all_tested_sites_annotated.csv"), row.names = FALSE)
 
     # genomic-feature pies for the significant sites of this contrast (same thresholds as the volcano)
-    sig <- out[!is.na(out$FDR) & out$FDR <= fdr & abs(out$log2_fold) >= lfc, ]
-    up_s <- sig[sig$log2_fold > 0, ]; down_s <- sig[sig$log2_fold < 0, ]
+    sig <- out[!is.na(out$FDR) & out$FDR <= fdr & abs(out$log2FC) >= lfc, ]
+    up_s <- sig[sig$log2FC > 0, ]; down_s <- sig[sig$log2FC < 0, ]
     contrast_pies[[cname]] <- tag_group(annotation_pie_row(sig, up_s, down_s, cname), cname)
 }
 

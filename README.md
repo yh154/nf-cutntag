@@ -194,9 +194,9 @@ results/
 ├── plot/               plots_DDMMYY.pdf
 └── pipeline_info/      timeline, report, trace
 results/de/
-├── <contrasts file>/       one folder per contrasts file
-│   ├── overall/            diffbind_sites_annotated.csv, normalized_counts.csv, dba_object.rds
-│   ├── contrasts/<name>/   all_tested_sites_annotated.csv, up.bed, down.bed, up_knownResults.txt, down_knownResults.txt (HOMER, background = all DiffBind sites)
+├── <contrasts file>/       one folder per contrasts file (e.g. H3K27ac/)
+│   ├── dba_object.rds, normalized_counts.csv
+│   ├── <contrast>/         all_tested_sites_annotated.csv, up.bed, down.bed, up_knownResults.txt, down_knownResults.txt (HOMER, background = all DiffBind sites)
 │   └── plot/               plots_DDMMYY.pdf
 └── pipeline_info/          timeline, report, trace
 ```

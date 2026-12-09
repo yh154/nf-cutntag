@@ -149,7 +149,7 @@ for (i in seq_len(nrow(contrasts))) {
     rep$start0 <- rep$start - 1
     rep$site_id <- site_id(rep$chr, rep$start0, rep$end)
     out <- data.frame(site_id = rep$site_id, conc = rep$Conc, conc_numerator = conc_num, conc_reference = conc_ref,
-                      log2_fold = rep$Fold, p_value = rep[["p-value"]], FDR = rep$FDR)
+                      log2FC = rep$Fold, p_value = rep[["p-value"]], FDR = rep$FDR)
     names(out)[3:4] <- c(paste0("conc_", num), paste0("conc_", ref))
     out <- out[order(out$FDR, out$p_value), ]
     write.csv(out, file.path("results", paste0(cname, ".csv")), row.names = FALSE)
