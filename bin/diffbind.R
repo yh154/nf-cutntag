@@ -133,6 +133,7 @@ save_section(plot_section("Differential binding: overview", overview), "01_overv
 
 # ---------------- per contrast ----------------
 contrast_plots <- list()
+contrast_samples <- list()   # contrast -> the samples of its two compared levels (used to trim the per-contrast CSVs)
 for (i in seq_len(nrow(contrasts))) {
     cname <- contrasts$contrast[i]; num <- contrasts$numerator[i]; ref <- contrasts$reference[i]
     rep <- dba.report(dba_obj, contrast = i, th = 1, DataType = DBA_DATA_FRAME)
@@ -152,6 +153,8 @@ for (i in seq_len(nrow(contrasts))) {
     names(out)[3:4] <- c(paste0("conc_", num), paste0("conc_", ref))
     out <- out[order(out$FDR, out$p_value), ]
     write.csv(out, file.path("results", paste0(cname, ".csv")), row.names = FALSE)
+    in_contrast <- sheet[[factor_col[[contrasts$factor[i]]]]] %in% c(num, ref)
+    contrast_samples[[i]] <- data.frame(contrast = cname, sample = sheet$SampleID[in_contrast])
 
     dir.create(file.path("contrasts", cname), recursive = TRUE, showWarnings = FALSE)
     is_sig <- !is.na(rep$FDR) & rep$FDR <= fdr & abs(rep$Fold) >= lfc
@@ -177,3 +180,4 @@ for (i in seq_len(nrow(contrasts))) {
     contrast_plots[[cname]] <- tag_group(list(p_vol, p_pca), cname)
 }
 save_section(plot_section("Differential binding: contrasts", contrast_plots), "03_contrasts.rds")
+write.csv(do.call(rbind, contrast_samples), "contrast_samples.csv", row.names = FALSE)

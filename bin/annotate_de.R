@@ -5,7 +5,10 @@ lib <- file.path(dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), 
 source(lib)
 consensus <- args[1]; res_dir <- args[2]; txdb <- args[3]; genes <- args[4]
 up <- as.numeric(args[5]); down <- as.numeric(args[6])
-fdr <- as.numeric(args[7]); lfc <- as.numeric(args[8]); sample_info <- args[9]
+fdr <- as.numeric(args[7]); lfc <- as.numeric(args[8])
+sample_files <- args[9:length(args)]   # site_sample_info.csv + contrast_samples.csv, in any order
+sample_info <- sample_files[basename(sample_files) == "site_sample_info.csv"]
+contrast_samples <- read.csv(sample_files[basename(sample_files) == "contrast_samples.csv"], stringsAsFactors = FALSE)
 
 x <- read_bed_safe(consensus, c("chr", "start0", "end", "site_id"))
 ann <- annotate_sites(x, txdb, genes, up, down)
@@ -23,6 +26,11 @@ for (f in list.files(res_dir, pattern = "\\.csv$", full.names = TRUE)) {
     r <- read.csv(f, stringsAsFactors = FALSE, check.names = FALSE)
     out <- merge(r, ann, by = "site_id", all.x = TRUE, sort = FALSE)
     out <- out[order(out$FDR, out$p_value), c(names(r), setdiff(names(ann), "site_id"))]
+    # keep signal + called columns only for the samples of the two compared groups
+    keep <- contrast_samples$sample[contrast_samples$contrast == cname]
+    if (length(keep) == 0) stop("no samples recorded for contrast ", cname)
+    all_s <- sub("_called$", "", grep("_called$", names(info), value = TRUE))
+    out <- out[, !(names(out) %in% c(setdiff(all_s, keep), paste0(setdiff(all_s, keep), "_called")))]
     dir.create(file.path("contrasts", cname), recursive = TRUE, showWarnings = FALSE)
     write.csv(out, file.path("contrasts", cname, "all_tested_sites_annotated.csv"), row.names = FALSE)
 

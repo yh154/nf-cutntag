@@ -12,7 +12,7 @@ process DIFFBIND {
 
     output:
     tuple val(name), path("diffbind_sites.bed"), emit: sites
-    tuple val(name), path("site_sample_info.csv"), emit: sample_info
+    tuple val(name), path("{site_sample_info,contrast_samples}.csv"), emit: sample_info   // both files go to ANNOTATE_DE (identified there by file name)
     tuple val(name), path("results/*.csv"),      emit: results
     path "overall/*"
     tuple val(name), path("contrasts/*/*.bed"),  emit: de_beds
@@ -36,7 +36,7 @@ ${contrasts_txt}EOF_CONTRASTS
     stub:
     """
     mkdir -p overall results contrasts/stub
-    touch diffbind_sites.bed site_sample_info.csv results/stub.csv overall/normalized_counts.csv overall/dba_object.rds
+    touch diffbind_sites.bed site_sample_info.csv contrast_samples.csv results/stub.csv overall/normalized_counts.csv overall/dba_object.rds
     touch contrasts/stub/up.bed contrasts/stub/down.bed 01_overview.rds 03_contrasts.rds
     """
 }
@@ -48,7 +48,7 @@ process ANNOTATE_DE {
         saveAs: { f -> (f.startsWith('overall/') || f.startsWith('contrasts/')) ? f : null }
 
     input:
-    tuple val(name), path(consensus), path(results, stageAs: 'results/*'), path(sample_info)
+    tuple val(name), path(consensus), path(results, stageAs: 'results/*'), path(sample_files)   // site_sample_info.csv, contrast_samples.csv
     path txdb
     path genes
 
@@ -59,7 +59,7 @@ process ANNOTATE_DE {
 
     script:
     """
-    annotate_de.R ${consensus} results ${txdb} ${genes} ${params.promoter_upstream} ${params.promoter_downstream} ${params.de_fdr} ${params.de_lfc} ${sample_info}
+    annotate_de.R ${consensus} results ${txdb} ${genes} ${params.promoter_upstream} ${params.promoter_downstream} ${params.de_fdr} ${params.de_lfc} ${sample_files}
     """
 
     stub:
