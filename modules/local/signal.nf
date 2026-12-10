@@ -12,13 +12,16 @@ process BAMCOVERAGE {
     tuple val(meta), path("${meta.id}_*bp_*.bw"), emit: bigwig
 
     script:
-    // one track per sample: spike-in scaled when a scale factor exists, CPM otherwise
-    def bin  = 1
-    def norm = sf ? "--normalizeUsing None --scaleFactor ${sf}" : '--normalizeUsing CPM'
-    def nm   = sf ? 'spikein' : 'cpm'
+    // one track per sample: spike-in scaled when a scale factor exists, otherwise fragments per million.
+    // The BAM holds proper pairs only, so fragments = mapped reads / 2 and scale = 1e6 / fragments = 2e6 / reads
+    // (bamCoverage's own CPM would divide by both mates and come out half as large).
+    def bin = 1
+    def nm  = sf ? 'spikein' : 'cpm'
+    def getsf = sf ? "SF=${sf}" : """SF=\$(python -c "import pysam; print('%.10g' % (2e6 / sum(int(l.split()[2]) for l in pysam.idxstats('${bam}').splitlines())))")"""
     """
-    bamCoverage -b ${bam} -o ${meta.id}_${bin}bp_${nm}.bw --binSize ${bin} --extendReads --samFlagInclude 64 \\
-        -p ${task.cpus} ${norm}
+    ${getsf}
+    bamCoverage -b ${bam} -o ${meta.id}_${bin}bp_${nm}.bw --binSize ${bin} --extendReads \\
+        -p ${task.cpus} --normalizeUsing None --scaleFactor \$SF
     """
 
     stub:
