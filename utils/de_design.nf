@@ -6,6 +6,8 @@ include { readSamplesheet; readCsv } from './samplesheet'
 // Returns [[name, sheet_csv_text, contrasts_csv_text, staged_files, summits, heatmap_spec_text, bigwigs], ...]
 def deInputSets() {
     def metaById = readSamplesheet(params.input, false).collectEntries { s -> [(s[0].id): s[0]] }
+    // optional 'batch' column, read here rather than kept in meta so process-mode task hashes (and -resume) are unaffected
+    def batchById = readCsv(params.input).collectEntries { r -> [(r.sample): r.batch ?: 'none'] }
     def rd = file(params.outdir, checkIfExists: true)   // the process run's output directory; DE results go to <outdir>/de
     def bwOf = { id -> def l = file("${rd}/bigwig/${id}_*bp_*.bw"); l ? l[0] : rd.resolve("bigwig/${id}_*bp_*.bw") }   // names carry _<bin>bp_<norm>
     def errs = []
@@ -96,7 +98,7 @@ def deInputSets() {
                 target   : m.target,
                 condition: m.condition,
                 replicate: m.replicate,
-                batch    : m.batch ?: 'none',
+                batch    : batchById[m.id],
                 peak_type: m.peak_type,
                 bam      : rd.resolve("bam/${m.id}.bam"),
                 bai      : rd.resolve("bam/${m.id}.bam.bai"),
