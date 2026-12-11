@@ -1,0 +1,15 @@
+sample,condition,replicate,target,target_type,peak_type,control,batch,fastq_1,fastq_2
+CTCF_WT_r1,WT,1,CTCF,TF,narrow,IgG_WT,b1,data/fastq/CTCF_WT_r1_R1.fq.gz,data/fastq/CTCF_WT_r1_R2.fq.gz
+CTCF_WT_r2,WT,2,CTCF,TF,narrow,IgG_WT,b2,data/fastq/CTCF_WT_r2_R1.fq.gz,data/fastq/CTCF_WT_r2_R2.fq.gz
+CTCF_WT_r3,WT,3,CTCF,TF,narrow,IgG_WT,b1,data/fastq/CTCF_WT_r3_R1.fq.gz,data/fastq/CTCF_WT_r3_R2.fq.gz
+CTCF_KO_r1,KO,1,CTCF,TF,narrow,IgG_KO,b2,data/fastq/CTCF_KO_r1_R1.fq.gz,data/fastq/CTCF_KO_r1_R2.fq.gz
+CTCF_KO_r2,KO,2,CTCF,TF,narrow,IgG_KO,b1,data/fastq/CTCF_KO_r2_R1.fq.gz,data/fastq/CTCF_KO_r2_R2.fq.gz
+CTCF_KO_r3,KO,3,CTCF,TF,narrow,IgG_KO,b2,data/fastq/CTCF_KO_r3_R1.fq.gz,data/fastq/CTCF_KO_r3_R2.fq.gz
+K27me3_WT_r1,WT,1,H3K27me3,histone,broad,,b1,data/fastq/K27me3_WT_r1_R1.fq.gz,data/fastq/K27me3_WT_r1_R2.fq.gz
+K27me3_WT_r2,WT,2,H3K27me3,histone,broad,,b2,data/fastq/K27me3_WT_r2_R1.fq.gz,data/fastq/K27me3_WT_r2_R2.fq.gz
+K27me3_WT_r3,WT,3,H3K27me3,histone,broad,,b1,data/fastq/K27me3_WT_r3_R1.fq.gz,data/fastq/K27me3_WT_r3_R2.fq.gz
+K27me3_KO_r1,KO,1,H3K27me3,histone,broad,,b2,data/fastq/K27me3_KO_r1_R1.fq.gz,data/fastq/K27me3_KO_r1_R2.fq.gz
+K27me3_KO_r2,KO,2,H3K27me3,histone,broad,,b1,data/fastq/K27me3_KO_r2_R1.fq.gz,data/fastq/K27me3_KO_r2_R2.fq.gz
+K27me3_KO_r3,KO,3,H3K27me3,histone,broad,,b2,data/fastq/K27me3_KO_r3_R1.fq.gz,data/fastq/K27me3_KO_r3_R2.fq.gz
+IgG_WT,WT,1,IgG,control,,,b1,data/fastq/IgG_WT_R1.fq.gz,data/fastq/IgG_WT_R2.fq.gz
+IgG_KO,KO,1,IgG,control,,,b2,data/fastq/IgG_KO_R1.fq.gz,data/fastq/IgG_KO_R2.fq.gz

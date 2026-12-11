@@ -1,0 +1,9 @@
+# test data is generated: python3 assets/test/make_test_data.py
+assets/test/data/
+
+# Nextflow run files
+work/
+results*/
+.nextflow/
+.nextflow.log*
+__pycache__/

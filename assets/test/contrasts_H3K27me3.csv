@@ -1,0 +1,3 @@
+contrast,factor,numerator,denominator,target
+KO_vs_WT,condition,KO,WT,H3K27me3
+b2_vs_b1,batch,b2,b1,H3K27me3

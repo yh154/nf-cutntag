@@ -9,9 +9,10 @@ Nextflow DSL2. Two modules:
 
 ```bash
 # local test (Docker)
-python3 assets/test/make_test_data.py assets/test/data       # only if assets/test/data is missing
+python3 assets/test/make_test_data.py                        # once: writes assets/test/data/ (not kept in git)
 nextflow run main.nf -profile test,docker -resume
 nextflow run main.nf -profile test,docker -resume --module de       # reads results/, writes results/de/
+nextflow run main.nf -profile test,docker -resume --module de --de_block_batch   # same, batch as a blocking factor
 nextflow run main.nf -profile test,docker -resume --spikein_fasta assets/test/data/ecoli.fa --outdir results_spikein
 
 # cluster (Slurm + Apptainer): cluster settings and the reference each in their own -c config
