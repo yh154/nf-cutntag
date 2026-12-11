@@ -12,17 +12,15 @@ Nextflow DSL2. Two modules:
 python3 assets/test/make_test_data.py assets/test/data       # only if assets/test/data is missing
 nextflow run main.nf -profile test,docker -resume
 nextflow run main.nf -profile test,docker -resume --module de       # reads results/, writes results/de/
-nextflow run main.nf -profile test,docker -resume --spikein_genome ecoli --outdir results_spikein
+nextflow run main.nf -profile test,docker -resume --spikein_fasta assets/test/data/ecoli.fa --outdir results_spikein
 
-# cluster (Slurm + Apptainer); site details only in your own -c config
-nextflow run main.nf -profile slurm,apptainer -c examples/cluster.config -resume \
-    --input samples.csv --genome hg38 --outdir results [--spikein_genome ecoli|dm6]
-nextflow run main.nf -profile slurm,apptainer -c examples/cluster.config -resume \
+# cluster (Slurm + Apptainer): cluster settings and the reference each in their own -c config
+nextflow run main.nf -profile slurm,apptainer -c examples/cluster.config -c examples/hg38.config -resume \
+    --input samples.csv --outdir results [--spikein_fasta ecoli.fa]
+nextflow run main.nf -profile slurm,apptainer -c examples/cluster.config -c examples/hg38.config -resume \
     --module de --input samples.csv --contrasts 'contrasts_*.csv' \
     --outdir results [--de_method deseq2|edger] [--de_spikein] [--de_block_batch]
 ```
-
-Profiles: `test`, `slurm`, `docker` (local), `apptainer` (cluster), `singularity` (alias of `apptainer`). No conda.
 
 On a cluster, pull the images once, one at a time, before the first run. Parallel pulls into a shared Apptainer cache can fail with `not found in layout`:
 ```bash
@@ -33,7 +31,7 @@ Every image is pinned in `conf/containers.config`.
 
 ## Inputs
 
-`samples.csv` (FASTQ paths absolute or relative to the sheet):
+`samples.csv` (FASTQ paths absolute, or relative to `--fastq_dir` when set, otherwise to the sheet):
 
 ```
 sample,condition,replicate,target,target_type,peak_type,control,fastq_1,fastq_2
@@ -59,11 +57,40 @@ KOplusRMC_vs_bP2D_H3K27ac,condition,KOplusRMC,bP2D,H3K27ac
 * The samples are taken from `samples.csv`: non-control samples of `target` in the condition contrasts' conditions (all samples of the target if only batch contrasts). `target` may be left out when `samples.csv` holds one target; one DiffBind run handles one target, so use one contrasts file per target.
 * `--contrasts` takes one file, a comma list or a quoted glob (`--contrasts 'data/contrasts_*.csv'`). Each file is an independent DiffBind run (own counting, normalisation, plots, PDF) written to `<outdir>/de/<file name without .csv>/`, so file names must be unique; contrast names only need to be unique within a file.
 
-References come from `params.genomes.<name>` (`bowtie2`, `fasta`, `chrom_sizes`, `blacklist`, `gtf`, `gsize`) or the matching flags. If there's no bowtie2 index, the pipeline builds one from `fasta`. Spike-in genomes are entries with `bowtie2` or `fasta`.
+### Reference files
+
+Reference files are ordinary parameters. Give them on the command line, or collect them in a config passed with `-c`; a flag on the command line overrides the config.
+
+```bash
+# command line only
+nextflow run main.nf ... --fasta hg38.fa --chrom_sizes hg38.chrom.sizes --gtf genes.gtf --gsize 2913022398 [--blacklist bl.bed]
+
+# or a config holding the same names (see examples/hg38.config)
+nextflow run main.nf ... -c examples/hg38.config
+```
+
+```groovy
+// examples/hg38.config
+params {
+    bowtie2_index = '/refs/hg38/bowtie2'      // optional: leave out to build it from fasta
+    fasta         = '/refs/hg38/hg38.fa'
+    chrom_sizes   = '/refs/hg38/hg38.chrom.sizes'
+    blacklist     = '/refs/hg38/hg38-blacklist.v2.bed'
+    gtf           = '/refs/hg38/gencode.v46.annotation.gtf'
+    gsize         = 2913022398
+}
+```
+
+| Module | Required | Optional |
+|---|---|---|
+| `process` | `--bowtie2_index` or `--fasta`, `--chrom_sizes`, `--gtf`, `--gsize` | `--blacklist`, `--spikein_fasta` / `--spikein_bowtie2_index` |
+| `de` | `--gtf` | `--fasta` (HOMER motifs; skipped without it) |
+
+Every path is checked before anything runs; a missing required parameter or a path that doesn't exist stops the run with one message listing all problems. Without `--bowtie2_index` the index is built from `--fasta` for this run only: it is not published and stays in `work/` (reused with `-resume`; built again in a fresh run). To build once, run `bowtie2-build` yourself and pass the result as `--bowtie2_index`. A bowtie2 index (`--bowtie2_index`, `--spikein_bowtie2_index`) is a folder holding one index or an index prefix, e.g. `/refs/hg38/bowtie2/hg38`; use the prefix when the folder holds several.
 
 ## Parameters
 
-All parameters are set with `--name value` on the command line (or in a `-c` config / `-params-file`). Defaults are from `nextflow.config`; the `test` profile overrides a few (`conf/test.config`). `null` means unset.
+All parameters are set with `--name value` on the command line, or in a `-c` config (`params { name = value }`); the command line wins. Defaults are from `nextflow.config`; the `test` profile overrides a few (`conf/test.config`). `null` means unset.
 
 ### Run mode and I/O
 
@@ -71,6 +98,7 @@ All parameters are set with `--name value` on the command line (or in a `-c` con
 |---|---|---|
 | `--module` | `process` | `process` (FASTQ → peaks/QC/plots) or `de` (DiffBind) |
 | `--input` | `null` | `samples.csv` (both modules) |
+| `--fastq_dir` | `null` | Folder holding the FASTQs: relative paths or bare file names in `fastq_1`/`fastq_2` are resolved against it. Unset: paths are read from `samples.csv` as given (absolute, or relative to the sheet). Absolute paths and URLs are never changed |
 | `--outdir` | `results` | Output directory. With `--module de` it is the `process` run's output directory (read from), and DE results are written to `<outdir>/de/` |
 | `--publish_dir_mode` | `copy` | `copy` or `link` (never symlink); `link` under `-profile slurm` |
 
@@ -78,22 +106,32 @@ All parameters are set with `--name value` on the command line (or in a `-c` con
 
 | Parameter | Default | Description |
 |---|---|---|
-| `--genome` | `null` | Key into `params.genomes` (e.g. `hg38`) |
-| `--genomes` | `[:]` | Map of genome name → `bowtie2`, `fasta`, `chrom_sizes`, `blacklist`, `gtf`, `gsize` (set in a config, not on the command line) |
-| `--bowtie2_index` | `null` | Directory with `*.bt2`/`*.bt2l`; overrides `genomes` |
-| `--fasta` | `null` | Genome FASTA (used to build an index if none is given) |
-| `--chrom_sizes` | `null` | Chromosome sizes file |
-| `--blacklist` | `null` | Blacklist BED |
-| `--gtf` | `null` | Gene annotation (builds the TxDb) |
-| `--gsize` | `null` | Effective genome size for MACS3 |
+| `--bowtie2_index` | `null` | Folder with one `*.bt2`/`*.bt2l` index, or an index prefix (`folder/name`). Unset: built from `--fasta` |
+| `--fasta` | `null` | Genome FASTA. Required without `--bowtie2_index`; also used by the DE module for HOMER |
+| `--chrom_sizes` | `null` | Chromosome sizes file (required, `process`) |
+| `--blacklist` | `null` | Blacklist BED (optional) |
+| `--gtf` | `null` | Gene annotation, builds the TxDb (required, both modules) |
+| `--gsize` | `null` | Effective genome size for MACS3 (required, `process`) |
 | `--keep_chroms_regex` | `^chr([0-9]+\|[XY])$` | Chromosomes kept after alignment (drops chrM, unplaced, random, EBV) |
 
 ### Spike-in (optional)
 
+Spike-in is off unless `--spikein_fasta` or `--spikein_bowtie2_index` is given (on the command line or in the reference config). When it is on, trimmed reads are also aligned to the spike-in genome, spike-in fragments are counted per sample, and each bigWig and SEACR bedGraph is scaled by `--spikein_constant / spike-in fragments` instead of CPM. Counts are written to `qc/summary.csv` (`spikein_fragments`), which `--module de --de_spikein` reads later.
+
+```bash
+# a fasta: the index is built for this run (kept in work/, not published)
+--spikein_fasta /path/to/ecoli.fa
+
+# or a ready-made index
+--spikein_bowtie2_index /refs/ecoli/bowtie2
+```
+
+If both are given, `--spikein_bowtie2_index` is used.
+
 | Parameter | Default | Description |
 |---|---|---|
-| `--spikein_genome` | `null` | Key into `params.genomes` (e.g. `ecoli`, `dm6`); `null` = no spike-in |
-| `--spikein_bowtie2_index` | `null` | Overrides `genomes[spikein_genome].bowtie2` |
+| `--spikein_fasta` | `null` | Spike-in FASTA (e.g. *E. coli*, dm6); the index is built from it |
+| `--spikein_bowtie2_index` | `null` | Existing spike-in index (folder or prefix); used instead of `--spikein_fasta` |
 | `--spikein_constant` | `10000` | Scaling constant: bigWig = raw × (constant / spike-in fragments) |
 | `--spikein_min_reads` | `1000` | Run fails if a sample has fewer spike-in fragments (`test`: 100) |
 
@@ -164,7 +202,7 @@ All parameters are set with `--name value` on the command line (or in a `-c` con
 |---|---|
 | Alignment | Bowtie2 `--local --very-sensitive --no-mixed --no-discordant --phred33 -I 10 -X 700` (spike-in adds `--no-overlap --no-dovetail`) |
 | Filtering | MAPQ ≥ 30, proper pairs, primary, canonical chromosomes, blacklist, orphan mates removed |
-| Tracks | `bamCoverage --binSize 1`, CPM; with spike-in: raw × (10000 / spike-in fragments) |
+| Tracks | `bamCoverage --binSize 1 --extendReads`, fragments per million (1e6 / properly paired fragments); with spike-in: raw × (`--spikein_constant` / spike-in fragments) |
 | Peaks | MACS3 `-f BEDPE` (narrow: `-p 0.01` relaxed set → published q ≤ 0.01; broad: `--broad --broad-cutoff 0.1`), SEACR 1.3 |
 | Replicate consensus | narrow: IDR < 0.05 (all replicate pairs, largest set kept); broad: peaks in ≥ 2 replicates |
 | Annotation | ChIPseeker, TxDb built from the GTF, promoter = −3000 to 0 bp, gene IDs without version |
@@ -185,7 +223,7 @@ All parameters are set with `--name value` on the command line (or in a `-c` con
 ```
 results/
 ├── bam/                <sample>.bam(.bai), <sample>.spikein.bam(.bai) (spike-in runs only)
-├── bigwig/             <sample>.bw (CPM or spike-in scaled; one per sample)
+├── bigwig/             <sample>_1bp_cpm.bw | <sample>_1bp_spikein.bw (fragments per million or spike-in scaled; one per sample)
 ├── peaks/macs3/        <sample>_peaks.narrowPeak + _summits.bed | <sample>_peaks.broadPeak
 ├── peaks/seacr/        <sample>_seacr.bed
 ├── peaks/replicable/   <sample>_replicable_peaks.narrowPeak|broadPeak   (MACS3 peaks found in ≥ 2 replicates; DiffBind input)
@@ -196,12 +234,10 @@ results/
 results/de/
 ├── <contrasts file>/       one folder per contrasts file (e.g. H3K27ac/)
 │   ├── dba_object.rds, normalized_counts.csv
-│   ├── <contrast>/         all_tested_sites_annotated.csv, up.bed, down.bed, up_knownResults.txt, down_knownResults.txt (HOMER, background = all DiffBind sites)
+│   ├── <contrast>/         all_tested_sites_annotated.csv, up.bed, down.bed, {up,down}_knownResults.txt (HOMER, background = all DiffBind sites), {up,down}_homerMotifs.all.motifs (`--homer_denovo` only)
 │   └── plot/               plots_DDMMYY.pdf
 └── pipeline_info/          timeline, report, trace
 ```
-
-Intermediates (trimmed reads, unfiltered BAMs, fragment files, consensus BEDs, matrices, per-figure objects) stay in `work/`.
 
 ## Running notes
 

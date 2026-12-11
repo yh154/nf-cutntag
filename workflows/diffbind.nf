@@ -1,6 +1,6 @@
 // Standalone differential-binding module. Reads only published outputs of a previous `--module process` run.
 
-include { readSamplesheet; readCsv; refPath } from '../subworkflows/local/utils'
+include { readSamplesheet; readCsv }         from '../subworkflows/local/utils'
 include { MAKE_TXDB }                         from '../modules/local/consensus'
 include { DIFFBIND; ANNOTATE_DE; HOMER_DE; COMPUTEMATRIX_DE } from '../modules/local/diffbind'
 include { COLLECT_PLOTS; PLOT_DE_SIGNAL }                   from '../modules/local/plots'
@@ -20,7 +20,7 @@ workflow DIFFBIND_WF {
     def summary = rd.resolve('qc/summary.csv')
     if (params.de_spikein) {
         if (!summary.exists()) {
-            errs << "--de_spikein needs ${summary} from a process run with --spikein_genome"
+            errs << "--de_spikein needs ${summary} from a process run made with spike-in (--spikein_fasta / --spikein_bowtie2_index)"
         } else {
             readCsv(summary).each { r -> spikeCounts[r.sample] = r.spikein_fragments }
         }
@@ -110,7 +110,7 @@ workflow DIFFBIND_WF {
                 cbam     : m.control ? rd.resolve("bam/${m.control}.bam") : null,
                 cbai     : m.control ? rd.resolve("bam/${m.control}.bam.bai") : null,
             ]
-            def needed = [r.bam, r.bai, r.peaks, bwOf(m.id)] + (m.control ? [r.cbam, r.cbai] : [])
+            def needed = [r.bam, r.bai, r.peaks, bwOf.call(m.id)] + (m.control ? [r.cbam, r.cbai] : [])
             needed.findAll { f -> !f.exists() }.each { f -> errs << (pfx + "${m.id}: missing processed file ${f}") }
             return r
         }
@@ -118,7 +118,7 @@ workflow DIFFBIND_WF {
             rows.each { r ->
                 def n = spikeCounts[r.sample]
                 if (!n || n == 'NA' || !(n ==~ /[0-9.eE+]+/) || (n as double) <= 0) {
-                    errs << (pfx + "${r.sample}: no spike-in fragment count in ${summary} (was the process run made with --spikein_genome?)")
+                    errs << (pfx + "${r.sample}: no spike-in fragment count in ${summary} (was the process run made with spike-in?)")
                 }
             }
         }
@@ -171,7 +171,7 @@ workflow DIFFBIND_WF {
             def inC = rows.findAll { r -> r[colOf[c.factor]] in [c.numerator, c.reference] }.sort { a, b -> (a[colOf[c.factor]] <=> b[colOf[c.factor]]) ?: (a.sample <=> b.sample) }
             "${c.contrast}\t${inC.collect { r -> r.sample }.join(',')}".toString()
         }.join('\n') + '\n'
-        def bws = rows.collect { r -> bwOf(r.sample) }
+        def bws = rows.collect { r -> bwOf.call(r.sample) }
         sets << [cf.baseName, sheetTxt, contrastsTxt, files, summits, specTxt, bws]
     }
     if (errs) {
@@ -182,11 +182,11 @@ workflow DIFFBIND_WF {
     DIFFBIND(ch_sets.map { s -> s[0..4] })
     COMPUTEMATRIX_DE(DIFFBIND.out.contrast_dirs.join(ch_sets.map { s -> [s[0], s[5], s[6]] }))
     PLOT_DE_SIGNAL(COMPUTEMATRIX_DE.out.matrices)
-    MAKE_TXDB(file(refPath('gtf'), checkIfExists: true))
+    MAKE_TXDB(file(params.gtf))
     ANNOTATE_DE(DIFFBIND.out.sites.join(DIFFBIND.out.results).join(DIFFBIND.out.sample_info), MAKE_TXDB.out.txdb, MAKE_TXDB.out.genes)
 
     // HOMER known motifs, separately for the up and the down sites of each contrast (background: all DiffBind sites)
-    if (refPath('fasta')) {
+    if (params.fasta) {
         HOMER_DE(
             DIFFBIND.out.de_beds
                 .flatMap { name, beds ->
@@ -195,7 +195,7 @@ workflow DIFFBIND_WF {
                         .collect { b -> [name, b.parent.name, b.baseName, b] }
                 }
                 .combine(DIFFBIND.out.sites, by: 0),
-            file(refPath('fasta'), checkIfExists: true)
+            file(params.fasta)
         )
     } else {
         log.warn 'No --fasta given: HOMER motif analysis of up/down sites skipped'

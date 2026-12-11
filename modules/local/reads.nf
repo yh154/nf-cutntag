@@ -47,6 +47,7 @@ process TRIMGALORE {
     """
 }
 
+// Only runs when no index was given. The index is not published: it stays in work/ (reused with -resume).
 process BOWTIE2_BUILD {
     tag "${fasta.baseName}"
     label 'process_medium'
@@ -55,7 +56,7 @@ process BOWTIE2_BUILD {
     path fasta
 
     output:
-    path "bowtie2", emit: index
+    tuple path("bowtie2"), val("${fasta.baseName}"), emit: index
 
     script:
     """
@@ -69,6 +70,18 @@ process BOWTIE2_BUILD {
     """
 }
 
+// Shell snippet setting INDEX to the bowtie2 index prefix. With no prefix the folder must hold exactly one index.
+def findIndex(index, prefix) {
+    if (prefix) {
+        return """INDEX=${index}/${prefix}
+    ls \${INDEX}.rev.1.bt2* >/dev/null 2>&1 || { echo "No bowtie2 index ${prefix} in ${index}" >&2; exit 1; }"""
+    }
+    return """N=\$(ls ${index}/*.rev.1.bt2* 2>/dev/null | wc -l)
+    [ "\$N" -eq 1 ] || { echo "Expected one bowtie2 index in ${index}, found \$N; give the index prefix (e.g. ${index}/hg38)" >&2; exit 1; }
+    F=\$(ls ${index}/*.rev.1.bt2*)
+    INDEX=\${F%.rev.1.bt2*}"""
+}
+
 // Primary-genome alignment. BOWTIE2_SPIKEIN below is the same command against the spike-in genome.
 process BOWTIE2_ALIGN {
     tag "${meta.id}"
@@ -76,7 +89,7 @@ process BOWTIE2_ALIGN {
 
     input:
     tuple val(meta), path(reads)
-    path index
+    tuple path(index), val(prefix)   // prefix '' = the only index in the folder
     val extra_args
 
     output:
@@ -88,9 +101,7 @@ process BOWTIE2_ALIGN {
     def align_threads = Math.max(1, (task.cpus as int) - sort_threads)
     def sort_mem = Math.max(256, ((task.memory.toMega() * 0.5 / sort_threads) as int))
     """
-    F=\$(ls ${index}/*.rev.1.bt2* 2>/dev/null | head -n 1)
-    [ -n "\$F" ] || { echo "No bowtie2 index found in ${index}" >&2; exit 1; }
-    INDEX=\${F%.rev.1.bt2*}
+    ${findIndex(index, prefix)}
 
     bowtie2 -p ${align_threads} --local --very-sensitive --no-mixed --no-discordant \\
         --phred33 -I 10 -X 700 ${extra_args} --rg-id ${meta.id} --rg SM:${meta.id} --rg PL:ILLUMINA \\
@@ -111,7 +122,7 @@ process BOWTIE2_SPIKEIN {
 
     input:
     tuple val(meta), path(reads)
-    path index
+    tuple path(index), val(prefix)   // prefix '' = the only index in the folder
     val extra_args
 
     output:
@@ -121,9 +132,7 @@ process BOWTIE2_SPIKEIN {
     def sort_threads = Math.max(1, (task.cpus as int).intdiv(4))
     def align_threads = Math.max(1, (task.cpus as int) - sort_threads)
     """
-    F=\$(ls ${index}/*.rev.1.bt2* 2>/dev/null | head -n 1)
-    [ -n "\$F" ] || { echo "No bowtie2 index found in ${index}" >&2; exit 1; }
-    INDEX=\${F%.rev.1.bt2*}
+    ${findIndex(index, prefix)}
 
     bowtie2 -p ${align_threads} --local --very-sensitive --no-mixed --no-discordant \\
         --phred33 -I 10 -X 700 ${extra_args} --rg-id ${meta.id} --rg SM:${meta.id} --rg PL:ILLUMINA \\

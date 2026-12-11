@@ -1,6 +1,6 @@
 // Main processing module: FASTQ -> filtered BAM -> tracks, peaks, consensus + replicable peaks, QC, PDF.
 
-include { readSamplesheet; consensusGroups; refPath; spikeinRef; spikeinEnabled } from '../subworkflows/local/utils'
+include { readSamplesheet; consensusGroups; spikeinEnabled; bowtie2Index } from '../subworkflows/local/utils'
 include { FASTQC; TRIMGALORE; BOWTIE2_BUILD; BOWTIE2_ALIGN; BOWTIE2_SPIKEIN }       from '../modules/local/reads'
 include { BOWTIE2_BUILD as BOWTIE2_BUILD_SPIKEIN }                                 from '../modules/local/reads'
 include { SPIKEIN_FILTER; PICARD_MARKDUP; SAMTOOLS_FILTER; PRESEQ }                from '../modules/local/bam'
@@ -23,15 +23,15 @@ workflow PROCESS {
     ch_reads = channel.fromList(samples)
 
     // ---------------- references ----------------
-    def chrom_sizes = file(refPath('chrom_sizes'), checkIfExists: true)
-    def blacklist   = refPath('blacklist') ? file(refPath('blacklist'), checkIfExists: true) : []
-    def gtf         = file(refPath('gtf'), checkIfExists: true)
-    def fasta       = refPath('fasta') ? file(refPath('fasta'), checkIfExists: true) : null
+    // all paths were checked in validateParams()
+    def chrom_sizes = file(params.chrom_sizes)
+    def blacklist   = params.blacklist ? file(params.blacklist) : []
+    def gtf         = file(params.gtf)
 
-    if (refPath('bowtie2')) {
-        ch_index = channel.value(file(refPath('bowtie2'), checkIfExists: true))
+    if (params.bowtie2_index) {
+        ch_index = channel.value(bowtie2Index(params.bowtie2_index.toString()))
     } else {
-        ch_index = BOWTIE2_BUILD(fasta).index
+        ch_index = BOWTIE2_BUILD(file(params.fasta)).index
     }
     MAKE_TXDB(gtf)
 
@@ -45,10 +45,10 @@ workflow PROCESS {
 
     // ---------------- optional spike-in -> [id, spike_fragments | 'NA', scale_factor | 0] ----------------
     if (spikeinEnabled()) {
-        if (spikeinRef('bowtie2')) {
-            ch_sp_index = channel.value(file(spikeinRef('bowtie2'), checkIfExists: true))
+        if (params.spikein_bowtie2_index) {
+            ch_sp_index = channel.value(bowtie2Index(params.spikein_bowtie2_index.toString()))
         } else {
-            ch_sp_index = BOWTIE2_BUILD_SPIKEIN(file(spikeinRef('fasta'), checkIfExists: true)).index
+            ch_sp_index = BOWTIE2_BUILD_SPIKEIN(file(params.spikein_fasta)).index
         }
         BOWTIE2_SPIKEIN(TRIMGALORE.out.reads, ch_sp_index, '--no-overlap --no-dovetail')
         SPIKEIN_FILTER(BOWTIE2_SPIKEIN.out.bam)
@@ -60,7 +60,7 @@ workflow PROCESS {
                 if (low) {
                     error("Too few spike-in fragments (< ${params.spikein_min_reads}) for: " +
                           low.collect { r -> "${r[0]} (${r[1]})" }.join(', ') +
-                          '. Rerun without --spikein_genome or lower --spikein_min_reads.')
+                          '. Rerun without spike-in (--spikein_fasta / --spikein_bowtie2_index) or lower --spikein_min_reads.')
                 }
                 lst.collect { r -> [r[0], r[1], (params.spikein_constant as double) / r[1]] }
             }
@@ -87,7 +87,7 @@ workflow PROCESS {
             .map { m, f -> [m.control ?: '__none__', m, f] }
             .combine(ch_frag_ctrl, by: 0)
             .map { k, m, f, c -> [m, f, c] },
-        refPath('gsize')
+        params.gsize
     )
     ch_bg_ctrl = BEDGRAPH.out.bedgraph.map { m, b -> [m.id, b] }.mix(none)
     SEACR(

@@ -1,43 +1,44 @@
 // Parameter validation and samplesheet parsing (plain Groovy; no plugins needed offline).
 
-def refPath(String key) {
-    def direct = [
-        bowtie2    : params.bowtie2_index,
-        fasta      : params.fasta,
-        chrom_sizes: params.chrom_sizes,
-        blacklist  : params.blacklist,
-        gtf        : params.gtf,
-        gsize      : params.gsize
-    ][key]
-    if (direct) {
-        return direct
+// References are plain params (--fasta, --gtf, ...), set on the command line or in a -c config;
+// the command line wins. validateParams() checks every given path exists before anything runs.
+
+// A bowtie2 index given as a folder (holding one index) or as a prefix (folder/name) -> [folder, name or '']
+def bowtie2Index(String p) {
+    def f = file(p)
+    if (f.isDirectory()) {
+        return [f, '']
     }
-    if (params.genome) {
-        def g = params.genomes[params.genome]
-        if (!g) {
-            error("Genome '${params.genome}' is not defined in params.genomes")
-        }
-        return g[key]
+    return [f.parent, f.name]
+}
+
+// null when p is a usable bowtie2 index (a folder holding one index, or a prefix), else the reason
+def bowtie2IndexError(String p) {
+    def f = file(p)
+    def found = f.isDirectory() ? files("${f}/*.rev.1.bt2*") : (f.parent?.isDirectory() ? files("${p}.rev.1.bt2*") : [])
+    if (!found) {
+        return "no bowtie2 index at '${p}' (give a folder holding one index, or an index prefix folder/name)"
+    }
+    if (f.isDirectory() && found.size() > 1) {
+        return "'${p}' holds ${found.size()} bowtie2 indexes; give the prefix of one (folder/name)"
     }
     return null
 }
 
-def spikeinRef(String key) {
-    if (key == 'bowtie2' && params.spikein_bowtie2_index) {
-        return params.spikein_bowtie2_index
-    }
-    if (!params.spikein_genome) {
-        return null
-    }
-    def g = params.genomes[params.spikein_genome]
-    if (!g) {
-        error("Spike-in genome '${params.spikein_genome}' is not defined in params.genomes")
-    }
-    return g[key]
+def spikeinEnabled() {
+    return (params.spikein_bowtie2_index || params.spikein_fasta) as boolean
 }
 
-def spikeinEnabled() {
-    return (params.spikein_genome || params.spikein_bowtie2_index) as boolean
+// required: the param must be set; either way, a set path must exist
+def checkFile(errs, String name, boolean required) {
+    def v = params[name]
+    if (!v) {
+        if (required) {
+            errs << "--${name} is required"
+        }
+    } else if (!file(v.toString()).exists()) {
+        errs << "--${name} file not found: ${v}"
+    }
 }
 
 def validateParams() {
@@ -48,35 +49,45 @@ def validateParams() {
     if (!(params.publish_dir_mode in ['copy', 'link'])) {
         errs << "--publish_dir_mode must be 'copy' or 'link' (symlinks are not allowed; got '${params.publish_dir_mode}')"
     }
-    if (!params.input) {
-        errs << '--input samples.csv is required'
-    }
+    checkFile(errs, 'input', true)
     if (params.module == 'process') {
-        if (!refPath('bowtie2') && !refPath('fasta')) {
-            errs << 'a bowtie2 index (--bowtie2_index or genomes.<g>.bowtie2) or --fasta is required'
+        if (params.fastq_dir && !file(params.fastq_dir).isDirectory()) {
+            errs << "--fastq_dir ${params.fastq_dir} is not a directory"
         }
-        if (!refPath('chrom_sizes')) {
-            errs << '--chrom_sizes (or genomes.<g>.chrom_sizes) is required'
+        // genome: a bowtie2 index, or a fasta to build one from
+        if (params.bowtie2_index) {
+            def e = bowtie2IndexError(params.bowtie2_index.toString())
+            if (e) {
+                errs << "--bowtie2_index: ${e}"
+            }
+        } else if (!params.fasta) {
+            errs << '--bowtie2_index or --fasta is required'
         }
-        if (!refPath('gtf')) {
-            errs << '--gtf (or genomes.<g>.gtf) is required'
+        checkFile(errs, 'fasta', false)
+        checkFile(errs, 'chrom_sizes', true)
+        checkFile(errs, 'gtf', true)
+        checkFile(errs, 'blacklist', false)
+        if (!params.gsize) {
+            errs << '--gsize is required'
+        } else if (!(params.gsize.toString() ==~ /[0-9]+(\.[0-9]+)?([eE][0-9]+)?|hs|mm|ce|dm/)) {
+            errs << "--gsize must be an effective genome size (a number, or MACS3's hs/mm/ce/dm), got '${params.gsize}'"
         }
-        if (!refPath('gsize')) {
-            errs << '--gsize (or genomes.<g>.gsize) is required'
-        }
-        if (spikeinEnabled() && !spikeinRef('bowtie2') && !spikeinRef('fasta')) {
-            errs << "spike-in genome '${params.spikein_genome}' needs genomes.<g>.bowtie2 or .fasta"
+        // spike-in (optional): an index wins over a fasta
+        if (params.spikein_bowtie2_index) {
+            def e = bowtie2IndexError(params.spikein_bowtie2_index.toString())
+            if (e) {
+                errs << "--spikein_bowtie2_index: ${e}"
+            }
+        } else {
+            checkFile(errs, 'spikein_fasta', false)
         }
     }
     if (params.module == 'de') {
-        ['contrasts'].each { k ->
-            if (!params[k]) {
-                errs << "--${k} is required for --module de"
-            }
+        if (!params.contrasts) {
+            errs << '--contrasts is required for --module de'
         }
-        if (!refPath('gtf')) {
-            errs << '--gtf (or genomes.<g>.gtf) is required'
-        }
+        checkFile(errs, 'gtf', true)
+        checkFile(errs, 'fasta', false)
         if (!(params.de_normalize in ['lib', 'RLE', 'TMM'])) {
             errs << "--de_normalize must be lib, RLE or TMM"
         }
@@ -99,21 +110,22 @@ def readCsv(path) {
     }
 }
 
-// FASTQ paths may be absolute, URLs, or relative to the samplesheet's directory.
-def resolveFastq(String fq, sheetDir) {
+// FASTQ paths: absolute paths and URLs are used as given; relative paths (or bare file names)
+// are resolved against --fastq_dir when set, otherwise against the samplesheet's directory.
+def resolveFastq(String fq, baseDir) {
     if (!fq || fq.startsWith('/') || fq ==~ /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/.*/) {
         return fq
     }
-    return sheetDir.resolve(fq).toString()
+    return baseDir.resolve(fq).toString()
 }
 
 // Returns [[meta, [fastq_1, fastq_2]], ...]
 def readSamplesheet(path, boolean checkFastq) {
-    def sheetDir = file(path).toAbsolutePath().parent
+    def fqDir = params.fastq_dir ? file(params.fastq_dir).toAbsolutePath() : file(path).toAbsolutePath().parent
     def rows = readCsv(path)
     rows.each { r ->
-        r.fastq_1 = resolveFastq(r.fastq_1, sheetDir)
-        r.fastq_2 = resolveFastq(r.fastq_2, sheetDir)
+        r.fastq_1 = resolveFastq(r.fastq_1, fqDir)
+        r.fastq_2 = resolveFastq(r.fastq_2, fqDir)
     }
     def required = ['sample', 'condition', 'replicate', 'target', 'target_type', 'peak_type', 'control', 'fastq_1', 'fastq_2']
     def errs = []
