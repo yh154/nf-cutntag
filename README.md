@@ -29,6 +29,29 @@ assets/pull_images.sh /path/to/scratch/apptainer_cache                # same dir
 ```
 Every image is pinned in `conf/containers.config`.
 
+## Code layout
+
+```
+main.nf                    entry point: validate params, run the --module workflow
+workflows/
+  process.nf               --module process: chains the subworkflows below, then QC + plots
+  de.nf                    --module de: DiffBind, annotation, motifs, DE plots
+subworkflows/local/        groups of processes, one step of the process module each
+  prepare_genome.nf        bowtie2 indexes (given or built), spike-in index, TxDb
+  align_reads.nf           FastQC, trimming, alignment, duplicates, filtering
+  spikein_scaling.nf       spike-in counts -> per-sample scale factors (CPM without spike-in)
+  tracks_and_peaks.nf      bigWig/bedGraph tracks, MACS3 + SEACR peaks
+  consensus_peaks.nf       replicate consensus (IDR / broad) and replicable peaks
+modules/local/             one process per tool, grouped by topic
+utils/                     plain Groovy functions (no processes)
+  params.nf                parameter checks, bowtie2 index helpers
+  samplesheet.nf           samples.csv parsing, replicate groups
+  de_design.nf             contrasts + process outputs -> DiffBind input sets
+bin/                       R scripts called by the processes
+conf/                      resources, containers, profiles
+examples/                  example cluster and reference configs (not loaded by default)
+```
+
 ## Inputs
 
 `samples.csv` (FASTQ paths absolute, or relative to `--fastq_dir` when set, otherwise to the sheet):

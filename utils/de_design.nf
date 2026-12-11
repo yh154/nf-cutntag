@@ -1,15 +1,10 @@
-// Standalone differential-binding module. Reads only published outputs of a previous `--module process` run.
+// DE design: turns samples.csv + the contrasts file(s) + a finished `--module process` run into one
+// DiffBind input set per contrasts file. Every problem is collected and reported in one error.
 
-include { readSamplesheet; readCsv }         from '../subworkflows/local/utils'
-include { MAKE_TXDB }                         from '../modules/local/consensus'
-include { DIFFBIND; ANNOTATE_DE; HOMER_DE; COMPUTEMATRIX_DE } from '../modules/local/diffbind'
-include { COLLECT_PLOTS; PLOT_DE_SIGNAL }                   from '../modules/local/plots'
+include { readSamplesheet; readCsv } from './samplesheet'
 
-workflow DIFFBIND_WF {
-    take:
-    date
-
-    main:
+// Returns [[name, sheet_csv_text, contrasts_csv_text, staged_files, summits, heatmap_spec_text, bigwigs], ...]
+def deInputSets() {
     def metaById = readSamplesheet(params.input, false).collectEntries { s -> [(s[0].id): s[0]] }
     def rd = file(params.outdir, checkIfExists: true)   // the process run's output directory; DE results go to <outdir>/de
     def bwOf = { id -> def l = file("${rd}/bigwig/${id}_*bp_*.bw"); l ? l[0] : rd.resolve("bigwig/${id}_*bp_*.bw") }   // names carry _<bin>bp_<norm>
@@ -149,7 +144,7 @@ workflow DIFFBIND_WF {
              params.de_spikein ? spikeCounts[r.sample] : ''].join(',')
         }
         def sheetTxt = ([header] + lines).join('\n') + '\n'
-        def files = rows.collectMany { r ->
+        def stage = rows.collectMany { r ->
             [r.bam, r.bai, r.peaks] + (r.cbam ? [r.cbam, r.cbai] : [])
         }.unique { f -> f.toString() }
 
@@ -172,38 +167,11 @@ workflow DIFFBIND_WF {
             "${c.contrast}\t${inC.collect { r -> r.sample }.join(',')}".toString()
         }.join('\n') + '\n'
         def bws = rows.collect { r -> bwOf.call(r.sample) }
-        sets << [cf.baseName, sheetTxt, contrastsTxt, files, summits, specTxt, bws]
+        sets << [cf.baseName, sheetTxt, contrastsTxt, stage, summits, specTxt, bws]
     }
     if (errs) {
         error('DE input problems:\n  - ' + errs.join('\n  - '))
     }
 
-    ch_sets = channel.fromList(sets)
-    DIFFBIND(ch_sets.map { s -> s[0..4] })
-    COMPUTEMATRIX_DE(DIFFBIND.out.contrast_dirs.join(ch_sets.map { s -> [s[0], s[5], s[6]] }))
-    PLOT_DE_SIGNAL(COMPUTEMATRIX_DE.out.matrices)
-    MAKE_TXDB(file(params.gtf))
-    ANNOTATE_DE(DIFFBIND.out.sites.join(DIFFBIND.out.results).join(DIFFBIND.out.sample_info), MAKE_TXDB.out.txdb, MAKE_TXDB.out.genes)
-
-    // HOMER known motifs, separately for the up and the down sites of each contrast (background: all DiffBind sites)
-    if (params.fasta) {
-        HOMER_DE(
-            DIFFBIND.out.de_beds
-                .flatMap { name, beds ->
-                    (beds instanceof List ? beds : [beds])
-                        .findAll { b -> b.countLines() >= (params.homer_min_sites as int) }
-                        .collect { b -> [name, b.parent.name, b.baseName, b] }
-                }
-                .combine(DIFFBIND.out.sites, by: 0),
-            file(params.fasta)
-        )
-    } else {
-        log.warn 'No --fasta given: HOMER motif analysis of up/down sites skipped'
-    }
-
-    COLLECT_PLOTS(
-        DIFFBIND.out.overview_rds.mix(ANNOTATE_DE.out.rds.transpose(), DIFFBIND.out.contrast_rds, PLOT_DE_SIGNAL.out.rds).groupTuple(),
-        date,
-        'CUT&Tag differential binding'
-    )
+    return sets
 }

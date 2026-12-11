@@ -5,9 +5,9 @@
  *   --module de      : standalone DiffBind analysis on any subset of processed samples
  */
 
-include { validateParams } from './subworkflows/local/utils'
+include { validateParams } from './utils/params'
 include { PROCESS }        from './workflows/process'
-include { DIFFBIND_WF }    from './workflows/diffbind'
+include { DE }             from './workflows/de'
 
 workflow {
     validateParams()
@@ -15,6 +15,6 @@ workflow {
     if (params.module == 'process') {
         PROCESS(date)
     } else {
-        DIFFBIND_WF(date)
+        DE(date)
     }
 }
