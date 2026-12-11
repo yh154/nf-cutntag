@@ -139,12 +139,18 @@ for (i in seq_len(nrow(contrasts))) {
     rep <- dba.report(dba_obj, contrast = i, th = 1, DataType = DBA_DATA_FRAME)
     names(rep)[1:3] <- c("chr", "start", "end")
     conc_num <- rep[[paste0("Conc_", num)]]; conc_ref <- rep[[paste0("Conc_", ref)]]
-    # second orientation check: Fold must follow numerator - reference on significant sites
+    # second orientation check: Fold must follow numerator - reference on significant sites.
+    # With one design term Fold and the raw group means agree on every site. With two (batch + condition)
+    # Fold is adjusted for the other term while Conc_* are raw means, so an unbalanced design legitimately
+    # disagrees on some sites; a swapped contrast would disagree on most, so only a majority is required there.
     sig <- !is.na(rep$FDR) & rep$FDR <= fdr & abs(rep$Fold) > 0
+    min_agree <- if (length(terms) > 1) 0.5 else 0.9
     if (!is.null(conc_num) && !is.null(conc_ref) && sum(sig) >= 10) {
         agree <- mean(sign(rep$Fold[sig]) == sign(conc_num[sig] - conc_ref[sig]))
-        if (agree < 0.9) stop(sprintf("Contrast %s: Fold sign disagrees with %s - %s on %.0f%% of significant sites",
-                                      cname, num, ref, 100 * (1 - agree)))
+        if (agree < min_agree) stop(sprintf("Contrast %s: Fold sign disagrees with %s - %s on %.0f%% of significant sites (design %s)",
+                                            cname, num, ref, 100 * (1 - agree), design))
+        if (agree < 0.9) message(sprintf("Contrast %s: Fold sign differs from raw %s - %s on %.0f%% of significant sites (expected with design %s: Fold is adjusted for the other term)",
+                                         cname, num, ref, 100 * (1 - agree), design))
     }
     rep$start0 <- rep$start - 1
     rep$site_id <- site_id(rep$chr, rep$start0, rep$end)
@@ -159,7 +165,7 @@ for (i in seq_len(nrow(contrasts))) {
     dir.create(file.path("contrasts", cname), recursive = TRUE, showWarnings = FALSE)
     is_sig <- !is.na(rep$FDR) & rep$FDR <= fdr & abs(rep$Fold) >= lfc
     up <- rep[is_sig & rep$Fold > 0, ]; down <- rep[is_sig & rep$Fold < 0, ]
-    bed <- function(x) data.frame(x$chr, x$start0, x$end, x$site_id, round(x$Fold, 3), ".")
+    bed <- function(x) data.frame(x$chr, x$start0, x$end, x$site_id, round(x$Fold, 3), rep(".", nrow(x)))   # 0 rows -> empty BED
     write.table(bed(up), file.path("contrasts", cname, "up.bed"), sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
     write.table(bed(down), file.path("contrasts", cname, "down.bed"), sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
 
