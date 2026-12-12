@@ -3,7 +3,7 @@
 include { deInputSets }                                       from '../utils/de_design'
 include { MAKE_TXDB }                                         from '../modules/local/consensus'
 include { DIFFBIND; ANNOTATE_DE; HOMER_DE; COMPUTEMATRIX_DE } from '../modules/local/diffbind'
-include { COLLECT_PLOTS; PLOT_DE_SIGNAL }                     from '../modules/local/plots'
+include { COLLECT_PLOTS; APPEND_PLOTS; PLOT_DE_SIGNAL }       from '../modules/local/plots'
 
 workflow DE {
     take:
@@ -38,5 +38,17 @@ workflow DE {
         DIFFBIND.out.overview_rds.mix(ANNOTATE_DE.out.rds.transpose(), DIFFBIND.out.contrast_rds, PLOT_DE_SIGNAL.out.rds).groupTuple(),
         date,
         'CUT&Tag differential binding'
+    )
+    // append to the process run's PDF (the newest <outdir>/plots_*.pdf; plot/plots_*.pdf from older runs), replacing
+    // it under the same name in <outdir>. DE parts of earlier runs with other contrasts files stay in it, re-run
+    // contrasts files are replaced. Without a process PDF, the PDF holds the DE plots only.
+    def processPdf = (files("${params.outdir}/plots_*.pdf") + files("${params.outdir}/plot/plots_*.pdf")).max { f -> f.lastModified() }
+    if (!processPdf) {
+        log.warn "No plots_*.pdf from a process run in ${params.outdir}: plots_${date}.pdf holds only the DE plots"
+    }
+    APPEND_PLOTS(
+        processPdf ?: [],
+        COLLECT_PLOTS.out.pdf.collect(),
+        processPdf ? processPdf.name : "plots_${date}.pdf"
     )
 }

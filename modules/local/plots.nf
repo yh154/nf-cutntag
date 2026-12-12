@@ -1,5 +1,5 @@
 // ggplot2 figures. Each PLOT_* task writes a list of ggplot objects (<NN>_<section>.rds, work dir only);
-// COLLECT_PLOTS prints them all, in section order, into the single published PDF.
+// COLLECT_PLOTS prints them, in section order, into one PDF; in a DE run APPEND_PLOTS adds those to the process PDF.
 
 process PLOT_QC {
     label 'process_low'
@@ -49,9 +49,11 @@ process PLOT_SIGNAL {
     """
 }
 
+// Process run: <outdir>/plots_DDMMYY.pdf. DE run: one de_<contrasts file>.pdf per set, for APPEND_PLOTS.
 process COLLECT_PLOTS {
+    tag "${name ?: 'process'}"
     label 'process_low'
-    publishDir path: { "${params.outdir}${params.module == 'de' ? "/de/${name}" : ''}/plot" }, mode: params.publish_dir_mode
+    publishDir "${params.outdir}", mode: params.publish_dir_mode, enabled: params.module == 'process'
 
     input:
     tuple val(name), path(rds, stageAs: 'rds/*')
@@ -59,16 +61,43 @@ process COLLECT_PLOTS {
     val title
 
     output:
-    path "plots_${date}.pdf", emit: pdf
+    path "${name ? 'de_' + name : 'plots_' + date}.pdf", emit: pdf
 
     script:
     """
-    collect_plots.R rds plots_${date}.pdf "${title}${name ? ': ' + name : ''}"
+    collect_plots.R rds ${name ? 'de_' + name : 'plots_' + date}.pdf "${title}${name ? ': ' + name : ''}"
     """
 
     stub:
     """
-    touch plots_${date}.pdf
+    touch ${name ? 'de_' + name : 'plots_' + date}.pdf
+    """
+}
+
+// DE run: the process run's PDF (if any) + this run's DE PDFs -> one PDF, published under the process PDF's name
+// so it replaces it. DE parts already in that PDF from earlier runs with other contrasts files are kept; parts of
+// the contrasts files re-run now are replaced (see append_plots.sh).
+process APPEND_PLOTS {
+    label 'process_low'
+    publishDir "${params.outdir}", mode: params.publish_dir_mode
+
+    input:
+    path existing_pdf, stageAs: 'existing/*'
+    path de_pdfs,      stageAs: 'de/*'
+    val out_name
+
+    output:
+    path out_name, emit: pdf
+
+    script:
+    def existing = existing_pdf ? "existing/${existing_pdf.name}" : ''
+    """
+    append_plots.sh ${out_name} "${existing}" de/*.pdf
+    """
+
+    stub:
+    """
+    touch ${out_name}
     """
 }
 

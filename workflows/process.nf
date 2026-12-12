@@ -70,7 +70,7 @@ workflow PROCESS {
             .collect()
     )
 
-    // ---------------- figures -> plot/plots_DDMMYY.pdf ----------------
+    // ---------------- figures -> plots_DDMMYY.pdf ----------------
     PLOT_QC(
         SAMPLE_STATS.out.csv.collect(),
         ALIGN_READS.out.fraglen.map { _m, f -> f }.collect(),
