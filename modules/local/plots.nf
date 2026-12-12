@@ -90,7 +90,7 @@ process APPEND_PLOTS {
     path out_name, emit: pdf
 
     script:
-    def existing = existing_pdf ? "existing/${existing_pdf.name}" : ''
+    def existing = existing_pdf ? "${existing_pdf}" : ''     // staged path, already 'existing/<name>'
     """
     append_plots.sh ${out_name} "${existing}" de/*.pdf
     """
